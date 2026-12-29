@@ -1,0 +1,53 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Signed with your own key when -PsooveeKeyProperties=<file> is given, otherwise with the debug key.
+def soveeKey = new Properties()
+def keyFile = providers.gradleProperty('sooveeKeyProperties').map { file(it) }.getOrNull()
+if (keyFile?.exists()) keyFile.withInputStream { soveeKey.load(it) }
+
+android {
+    namespace 'online.soovee.tv'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'online.soovee.tv'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '0.1.0'
+        buildConfigField 'String', 'GUIDE', "\"${providers.gradleProperty('sooveeGuide').getOrElse('')}\""
+    }
+
+    buildFeatures { buildConfig true }
+
+    signingConfigs {
+        if (soveeKey.getProperty('storeFile') != null) {
+            soovee {
+                storeFile new File(keyFile.parentFile, soveeKey.getProperty('storeFile'))
+                storePassword soveeKey.getProperty('storePassword')
+                keyAlias soveeKey.getProperty('keyAlias')
+                keyPassword soveeKey.getProperty('keyPassword')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.findByName('soovee') ?: signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}

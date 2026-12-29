@@ -1,0 +1,6 @@
+<resources>
+    <style name="Tv" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@drawable/backdrop</item>
+        <item name="android:colorAccent">#FF5CC8FF</item>
+    </style>
+</resources>

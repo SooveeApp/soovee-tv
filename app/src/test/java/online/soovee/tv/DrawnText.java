@@ -24,7 +24,6 @@ final class DrawnText implements Paper {
 
     @Override public void box(float x, float y, float w, float h, float r, int fill, int edge, float t) { assertTrue(w > 0 && h > 0); }
     @Override public void shade(float x, float y, float w, float h, float r, int color) { }
-    @Override public void scrim(float x, float y, float w, float h, boolean top) { }
     @Override public float width(String text, float size, int weight) { return text.length() * size * .6f; }
     @Override public float logo(String name) { return 0; }
     @Override public void picture(String name, float x, float y, float w, float h) { }

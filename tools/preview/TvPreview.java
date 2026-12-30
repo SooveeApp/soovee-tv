@@ -11,13 +11,13 @@ import java.util.List;
 import javax.imageio.ImageIO;
 
 /** The app's own screens drawn on the Mac: no TV and no emulator needed. See README. */
-public class Preview implements Paper {
+public class TvPreview implements Paper {
     private static final float SPREAD = .00007f;
     private static Font font;
     private final Graphics2D g;
     private Shape before;
 
-    private Preview(Graphics2D g) { this.g = g; }
+    private TvPreview(Graphics2D g) { this.g = g; }
 
     @Override public void box(float x, float y, float w, float h, float r, int fill, int edge, float t) {
         g.setPaint(new Color(fill, true));
@@ -33,13 +33,16 @@ public class Preview implements Paper {
         g.fill(new RoundRectangle2D.Float(x, y, w, h, 2 * r, 2 * r));
     }
 
-    @Override public void scrim(float x, float y, float w, float h, boolean top) {
+    private void dark(float x, float y, float w, float h, boolean top) {
         float[] at = top ? new float[]{0, 1} : new float[]{0, .53f, 1};
         Color[] dark = top ? new Color[]{new Color(0xB005090D, true), new Color(0x0005090D, true)}
                 : new Color[]{new Color(0x0005090D, true), new Color(0xD405090D, true), new Color(0xFA05090D, true)};
         g.setPaint(new LinearGradientPaint(x, y, x, y + h, at, dark));
         g.fill(new java.awt.geom.Rectangle2D.Float(x, y, w, h));
     }
+
+    @Override public void scrim(float x, float y, float w, float h) { dark(x, y, w, h, false); }
+    @Override public void topScrim(float x, float y, float w, float h) { dark(x, y, w, h, true); }
 
     private Font pen(float size, int weight) {
         return font.deriveFont(Map.of(TextAttribute.SIZE, size, TextAttribute.WEIGHT, weight >= 600 ? 2f : 1f));
@@ -64,7 +67,10 @@ public class Preview implements Paper {
         return (float) pen(size, weight).deriveFont(Map.of(TextAttribute.TRACKING, SPREAD * (weight - 200))).getStringBounds(s, g.getFontRenderContext()).getWidth();
     }
 
-    private static BufferedImage read(String name) {
+    private static final Map<String, String> SLUGS = new HashMap<>();
+
+    private static BufferedImage read(String key) {
+        String name = SLUGS.getOrDefault(key, key);
         try { return ImageIO.read(new File("app/src/main/assets/logos/" + name + ".png")); } catch (java.io.IOException none) { return null; }
     }
 
@@ -85,7 +91,7 @@ public class Preview implements Paper {
 
     @Override public void unclip() { g.setClip(before); }
 
-    private static void shot(Stage stage, String file, boolean picture) throws Exception {
+    private static void shot(NetworkStage stage, String file, boolean picture) throws Exception {
         BufferedImage image = new BufferedImage(1920, 1080, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = image.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -97,10 +103,16 @@ public class Preview implements Paper {
         g.fillRect(0, 0, 960, 540);
         if (picture) scene(g, 0, 0, 960, 540);
         for (int i = 0; i < 60; i++) stage.move();
-        stage.draw(new Preview(g), NOW);
+        float[] at = stage.window();
+        if (at != null && stage.behind().kind() == Channel.Kind.TV) {
+            scene(g, at[0], at[1], at[2], at[3]);
+        }
+        stage.draw(new TvPreview(g), NOW);
         ImageIO.write(image, "png", new File(file));
     }
 
+    private static final String ABOUT = "Tady je celý popis, jak ho vysílá stanice: o čem pořad je, kdo v něm hraje a kdo ho natočil. Krátký se vejde rovnou sem. "
+            + "Delší jde otevřít přes celý panel a číst po řádcích dál, zatímco obraz pořád hraje.";
     /** A landscape in place of the broadcast. */
     private static void scene(Graphics2D g, float x, float y, float w, float h) {
         java.awt.Shape clip = g.getClip();
@@ -142,51 +154,59 @@ public class Preview implements Paper {
         for (int i = 0; i < sent.length; i++) all.add(channel(i + 1, "" + (i + 1), sent[i], false));
         for (int i = 0; i < radio.length; i++) all.add(channel(i + 101, "" + (i + 39), radio[i], true));
         all = Names.tidy(all);
+        for (Channel one : all) SLUGS.put(one.key(), Names.region(one.name()) != null ? "ct1" : Names.slug(one.name()));
         Map<String, List<Programme>> guides = new HashMap<>();
         String[][] shows = {{"Ranní zprávy", "Tajemství staré mapy", "Zprávy"}, {"Divoké řeky", "Koncert pod hvězdami", "Rozhovor"}, {"Zprávy", "Studio dnes", "Počasí"}, {"Lední hokej: finále", "Sportovní magazín", "Sestřihy"}, {"Kouzelný domek", "Pohádka o ztracené koruně", "Večerníček"}, {"Půlnoční vlak", "Poslední maják", "Filmové novinky"}, {"Kuchař na cestách", "Detektiv z přístavu", "Zprávy"}, {"Hudba v klášteře", "Poutní cesty", "Zamyšlení"}, {"Dům a zahrada", "Soudní síň", "Zprávy"}, {"Stopa v mlze", "Případ zmizelého obrazu", "Kriminální magazín"}, {"Kapitán a moře", "Léto na horách", "Zítřek začíná dnes"}, {"Výlety po hradech", "Retro kuchyně", "Cestopis"}, {"Hity dopoledne", "Klipy na přání", "Noční jízda"}, {"Proměny domů", "Opravdoví truhláři", "Dílna"}, {"Hvězdná hlídka", "Útěk z ostrova", "Rychlá kola"}, {"Rodinná sešlost", "Přátelé od vedle", "Veselé příhody"}, {"Doktorka z hor", "Vůně kávy", "Zprávy"}, {"Parta z garáže", "Vynálezci", "Smích na závěr"}, {"Zprávy naživo", "Ekonomika", "Svět dnes"}, {"Písničky pro radost", "Hudební žebříček", "Koncert"}, {"Zlaté desky", "Tanec v rytmu", "Vzpomínky"}, {"Odpolední magazín", "Zprávy", "Večerní host"}, {"Čtení na pokračování", "Rozhlasová hra", "Hudba"}, {"Nová hudba", "Host ve studiu", "Noční výběr"}, {"České písničky", "Na přání", "Večer s hudbou"}, {"Rockové odpoledne", "Kytary naplno", "Novinky"}};
         for (int i = 0; i < shows.length; i++) {
-            long t = NOW - (17 + 9 * (i % 5)) * Stage.MINUTE;
+            long t = NOW - (17 + 9 * (i % 5)) * NetworkStage.MINUTE;
             List<Programme> guide = new ArrayList<>();
             for (int j = 0; j < shows[i].length; j++) {
-                long end = t + (35 + (i * 13 + j * 22) % 50) * Stage.MINUTE;
-                guide.add(new Programme(shows[i][j], t, end));
+                long end = t + (35 + (i * 13 + j * 22) % 50) * NetworkStage.MINUTE;
+                guide.add(new Programme(shows[i][j], t, end, ABOUT, List.of("Skryté titulky")));
                 t = end;
             }
             guides.put(all.get(i).key(), guide);
         }
-        Words words = new Words("Kanály", "Program", "Rádia", "Oblíbené kanály", "Všechny kanály", "Potom %1$s", "Program není k dispozici",
-                "běží %1$d minut", "Zvuk a titulky", "Načítám kanály…", "Všechny", "Oblíbené", new Words.Panels("PRÁVĚ VYSÍLÁME", "NÁSLEDUJE", "%1$d kanálů", "%1$d min",
-                "Živý obraz", "ZPĚT", "CH ± nebo ↑ ↓  přepnout kanál", "OK přehrát · podržet OK oblíbené · ← → seznam"));
-        Stage stage = new Stage(words, ZoneId.of("Europe/Prague"));
+        NetworkStage stage = new NetworkStage(Words.usual(), ZoneId.of("Europe/Prague"));
+        stage.badge("Tuner televize", "", "");
         stage.guides(guides);
         stage.channels(all, null);
+        stage.sort("původní");
         String to = args[0] + "/";
-        shot(stage, to + "1-kanaly.png", false);
-        for (int i = 0; i < 9; i++) stage.key(Keys.Key.DOWN, NOW);
-        shot(stage, to + "2-kanaly-dole.png", false);
-        stage.play(all.get(0));
-        stage.hbbtv(true);
-        shot(stage, to + "3-informace.png", true);
+        Runnable none = () -> { };
+        Menu.Mark no = Menu.Mark.NONE;
+        shot(stage, to + "tv-kanaly.png", false);
+        stage.play(all.get(2));
+        stage.media("1920×1080 · 50 fps");
+        stage.signal("MUX 21 · DVB-T2");
+        stage.hbbtv("HbbTV", true);
+        shot(stage, to + "tv-prehravac.png", true);
         stage.key(Keys.Key.OK, NOW);
-        stage.key(Keys.Key.DOWN, NOW);
-        shot(stage, to + "4-seznam.png", true);
-        List<Menu.Row> rows = new ArrayList<>();
-        String[][] tracks = {{"ZVUK", "Čeština", ""}, {"ZVUK", "Původní znění", ""}, {"ZVUK", "Čeština", "Dolby"}, {"ZVUK", "Čeština", "popis pro nevidomé"},
-                {"TITULKY", "Bez titulků", ""}, {"TITULKY", "Čeština", "pro neslyšící"}, {"TLAČÍTKA HBBTV", "Červené", ""}};
-        for (int i = 0; i < tracks.length; i++) rows.add(new Menu.Row(tracks[i][0], tracks[i][1], tracks[i][2],
-                i == 6 ? Menu.Mark.NONE : i == 0 || i == 4 ? Menu.Mark.CHOSEN : Menu.Mark.OTHER, () -> { }));
-        stage.menu(new Menu("Zvuk a titulky", "ČT1 HD", "OK vybrat · Zpět zavřít", rows));
-        shot(stage, to + "7-zvuk.png", true);
-        stage.menu(null);
+        shot(stage, to + "tv-seznam.png", true);
         stage.key(Keys.Key.BACK, NOW);
-        stage.key(Keys.Key.GUIDE, NOW);
+        stage.key(Keys.Key.BACK, NOW);
+        stage.key(Keys.Key.BACK, NOW);
+        shot(stage, to + "tv-kanaly-obraz.png", false);
+        stage.key(Keys.Key.LEFT, NOW);
+        shot(stage, to + "tv-o-poradu.png", false);
+        stage.key(Keys.Key.BACK, NOW);
+        stage.key(Keys.Key.RIGHT, NOW);
+        shot(stage, to + "tv-program.png", false);
         stage.stopped();
-        stage.key(Keys.Key.DOWN, NOW);
-        stage.key(Keys.Key.RIGHT, NOW);
-        shot(stage, to + "5-program.png", false);
+        stage.quiet();
+        String a = "KANÁLY", b = "Z INTERNETU", c = "TELEVIZE";
+        stage.settings(List.of(new Menu.Row(a, "Řazení", "Pořadí televize", no, none), new Menu.Row(a, "Regionální stanice", "ČT1 · Automaticky · ČT1 JZČ HD", no, none),
+                new Menu.Row(a, "Loga stanic", "Z televize", no, none), new Menu.Row(a, "Obnovit seznam", "Po novém ladění televize", no, none),
+                new Menu.Row(b, "IPTV playlisty", "Přidat playlist z internetu", no, none), new Menu.Row(b, "Program z internetu", "38 kanálů má program", no, none),
+                new Menu.Row(b, "Vylepšení obrazu", "Vypnuto · jen pro IPTV", no, none),
+                new Menu.Row(c, "Původní aplikace televize", "Ladění a nastavení tuneru", no, none)), "48 stanic z tuneru");
+        stage.homeTab();
+        shot(stage, to + "tv-nastaveni.png", false);
         stage.key(Keys.Key.BACK, NOW);
-        stage.key(Keys.Key.RIGHT, NOW);
-        stage.key(Keys.Key.DOWN, NOW);
-        shot(stage, to + "6-radia.png", false);
+        List<Channel> tv = Channel.of(all, Channel.Kind.TV);
+        stage.arrange(new Arranging("Srovnat kanály", NetworkStage.Rows.MAIN, tv, List.of(tv.get(0), tv.get(3))));
+        for (int i = 0; i < 9; i++) stage.key(Keys.Key.RIGHT, NOW);
+        stage.key(Keys.Key.HOLD, NOW);
+        shot(stage, to + "tv-srovnat.png", false);
     }
 }

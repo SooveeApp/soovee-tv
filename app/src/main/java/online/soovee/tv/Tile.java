@@ -24,6 +24,8 @@ final class Tile {
     /** One line, or two of about the same length for a long name. */
     static List<String> lines(String name) {
         String plain = high(name) ? name.substring(0, name.length() - 3) : name;
+        // The colour says whose it is; without the prefix the rest can be read.
+        if (plain.startsWith("ČRo ")) plain = plain.substring(4);
         List<String> lines = new ArrayList<>();
         int best = -1;
         for (int i = plain.indexOf(' '); i > 0; i = plain.indexOf(' ', i + 1)) {
@@ -38,10 +40,13 @@ final class Tile {
     }
 
     static void draw(Paper paper, String name, float x, float y, float w, float h, float size) {
-        String logo = Names.slug(name);
+        draw(paper,name,Names.slug(name),x,y,w,h,size);
+    }
+
+    static void draw(Paper paper,String name,String logo,float x,float y,float w,float h,float size) {
         float wide = paper.logo(logo);
         if (wide > 0) {
-            paper.box(x, y, w, h, 9, 0xFFFFFFFF, 0, 0);
+            paper.box(x, y, w, h, 9, paper.ground(logo), 0, 0);
             float tall = Math.min(h * .74f, w * .84f / wide);
             paper.picture(logo, x + (w - tall * wide) / 2, y + (h - tall) / 2, tall * wide, tall);
             return;

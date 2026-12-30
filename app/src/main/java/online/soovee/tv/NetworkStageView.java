@@ -18,9 +18,9 @@ import java.io.InputStream;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Draws the {@link Stage} over the picture. One view, no list items to build: cheap for the TV's slow processor. */
-final class StageView extends View implements Paper {
-    private final Stage stage;
+/** Draws the {@link NetworkStage} over the picture. One view, no list items to build: cheap for the TV's slow processor. */
+final class NetworkStageView extends View implements Paper {
+    private final NetworkStage stage;
     private final Typeface font;
     private final Map<Integer, TextPaint> pens = new HashMap<>();
     private final Map<Integer, LinearGradient> shades = new HashMap<>();
@@ -28,12 +28,13 @@ final class StageView extends View implements Paper {
     private final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final RectF spot = new RectF();
     /** Null for a channel without one, so that it is looked for only once. */
-    private final Map<String, Bitmap> logos = new HashMap<>();
+    private final NetworkLogos logos;
     private Canvas canvas;
 
-    StageView(Context context, Stage stage) {
+    NetworkStageView(Context context, NetworkStage stage, NetworkLogos logos) {
         super(context);
         this.stage = stage;
+        this.logos=logos;
         font = context.getResources().getFont(R.font.manrope);
         edge.setStyle(Paint.Style.STROKE);
         setFocusable(true);
@@ -76,22 +77,17 @@ final class StageView extends View implements Paper {
         canvas.drawRoundRect(x, y, x + w, y + h, round, round, fill);
     }
 
-    private final LinearGradient below = new LinearGradient(0, 0, 0, 1, new int[]{0x0005090D, 0xD405090D, 0xFA05090D}, new float[]{0, .53f, 1}, Shader.TileMode.CLAMP);
-    private final LinearGradient above = new LinearGradient(0, 0, 0, 1, 0xB005090D, 0x0005090D, Shader.TileMode.CLAMP);
-    private final android.graphics.Matrix shadow = new android.graphics.Matrix();
-
-    @Override
-    public void scrim(float x, float y, float w, float h, boolean top) {
-        LinearGradient dark = top ? above : below;
-        shadow.setScale(w, h);
-        shadow.postTranslate(x, y);
-        dark.setLocalMatrix(shadow);
-        fill.setColor(0xFFFFFFFF);
-        fill.setShader(dark);
-        canvas.drawRect(x, y, x + w, y + h, fill);
-        fill.setShader(null);
+    private final LinearGradient videoScrim=new LinearGradient(0,0,0,1,new int[]{0x0005090D,0xD405090D,0xFA05090D},new float[]{0f,.53f,1f},Shader.TileMode.CLAMP);
+    private final android.graphics.Matrix scrimMatrix=new android.graphics.Matrix();
+    @Override public void scrim(float x,float y,float w,float h){
+        scrimMatrix.setScale(w,h);scrimMatrix.postTranslate(x,y);videoScrim.setLocalMatrix(scrimMatrix);
+        fill.setColor(0xFFFFFFFF);fill.setShader(videoScrim);canvas.drawRect(x,y,x+w,y+h,fill);fill.setShader(null);
     }
-
+    private final LinearGradient headerScrim=new LinearGradient(0,0,0,1,0xB005090D,0x0005090D,Shader.TileMode.CLAMP);
+    @Override public void topScrim(float x,float y,float w,float h){
+        scrimMatrix.setScale(w,h);scrimMatrix.postTranslate(x,y);headerScrim.setLocalMatrix(scrimMatrix);
+        fill.setColor(0xFFFFFFFF);fill.setShader(headerScrim);canvas.drawRect(x,y,x+w,y+h,fill);fill.setShader(null);
+    }
     private TextPaint pen(int weight, float size) {
         TextPaint pen = pens.computeIfAbsent(weight, w -> {
             TextPaint made = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
@@ -116,26 +112,9 @@ final class StageView extends View implements Paper {
         return pen(weight, size).measureText(text);
     }
 
-    @Override
-    public float logo(String name) {
-        if (!logos.containsKey(name)) {
-            Bitmap read = null;
-            try (InputStream in = getContext().getAssets().open("logos/" + name + ".png")) {
-                read = BitmapFactory.decodeStream(in);
-            } catch (IOException none) {
-                // The coloured name instead.
-            }
-            logos.put(name, read);
-        }
-        Bitmap logo = logos.get(name);
-        return logo == null ? 0 : logo.getWidth() / (float) logo.getHeight();
-    }
-
-    @Override
-    public void picture(String name, float x, float y, float w, float h) {
-        spot.set(x, y, x + w, y + h);
-        canvas.drawBitmap(logos.get(name), null, spot, smooth);
-    }
+    @Override public float logo(String name) { Bitmap b=logos.get(name);return b==null?0:(float)b.getWidth()/b.getHeight(); }
+    @Override public int ground(String name) { return logos.ground(name); }
+    @Override public void picture(String name,float x,float y,float w,float h) {Bitmap b=logos.get(name);if(b==null)return;spot.set(x,y,x+w,y+h);canvas.drawBitmap(b,null,spot,smooth); }
 
     @Override
     public void clip(float x, float y, float w, float h) {

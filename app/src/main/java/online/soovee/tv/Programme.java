@@ -2,8 +2,15 @@ package online.soovee.tv;
 
 import java.util.List;
 
-/** One programme of the guide, in milliseconds since 1970. */
-record Programme(String title, long start, long end) {
+/**
+ * One programme of the guide, in milliseconds since 1970.
+ * @param text what it is about, empty when the station sends nothing
+ * @param facts short labels: the genre, subtitles, sound description
+ */
+record Programme(String title, long start, long end, String text, List<String> facts) {
+    Programme(String title, long start, long end) {
+        this(title, start, end, "", List.of());
+    }
 
     static Programme now(List<Programme> guide, long time) {
         for (Programme p : guide) if (p.start <= time && time < p.end) return p;

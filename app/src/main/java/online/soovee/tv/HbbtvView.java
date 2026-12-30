@@ -44,22 +44,32 @@ final class HbbtvView extends WebView {
         /** The page plays something itself and needs the picture and sound of the tuner gone. */
         void suspend(boolean on);
         void gone(String why);
+        /** The page wants other keys, or it came or went. */
+        default void changed() { }
     }
 
     private static final int WIDTH = 1280, HEIGHT = 720, TIMEOUT = 15_000;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Television television;
+    private final MakeWay way;
     private volatile String channel = "{}", agent;
+    private final Map<String, Boolean> hosts = new java.util.concurrent.ConcurrentHashMap<>();
+    private boolean shown, covered;
     private String start;
     private int groups;
-    private boolean shown, covered;
     private boolean open, leaving;
+    /** A radio has a screen of ours in place of a picture, so its page stays hidden until somebody asks for it. */
+    private boolean radio, asked;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     HbbtvView(Context context, Television television) {
         super(context);
         this.television = television;
+        way = new MakeWay(television::suspend, new MakeWay.Clock() {
+            @Override public void later(Runnable what, long ms) { main.postDelayed(what, ms); }
+            @Override public void never(Runnable what) { main.removeCallbacks(what); }
+        });
         setBackgroundColor(Color.TRANSPARENT);
         setFocusable(false);
         setVerticalScrollBarEnabled(false);
@@ -94,13 +104,6 @@ final class HbbtvView extends WebView {
         return open;
     }
 
-    /** Something of ours lies over the page and it must not show through; it goes on working. */
-    void covered(boolean by) {
-        if (covered == by) return;
-        covered = by;
-        setAlpha(shown && !covered ? 1 : 0);
-    }
-
     boolean wants(int code) {
         return open && code >= 0 && Hbbtv.wants(groups, code);
     }
@@ -112,6 +115,7 @@ final class HbbtvView extends WebView {
         } catch (JSONException impossible) {
             throw new IllegalStateException(impossible);
         }
+        radio = of.kind() == Channel.Kind.RADIO;
         start = url;
         load(url);
     }
@@ -127,9 +131,46 @@ final class HbbtvView extends WebView {
     private void load(String url) {
         open = true;
         leaving = true;
-        groups = Hbbtv.RED;
+        if (url.equals(start)) asked = false;
+        // A radio offers its page only once the page itself wants the red button; some addresses lead to nothing.
+        groups = radio ? 0 : Hbbtv.RED;
         show(true);
         loadUrl(url);
+        television.changed();
+    }
+
+    /** Something of ours lies over the page and it must not show through; it goes on working. */
+    void covered(boolean by) {
+        if (covered == by) return;
+        covered = by;
+        show(shown);
+    }
+
+    /** Whether the page is in front, so that keys belong to it. */
+    boolean seen() {
+        return open && (!radio || asked);
+    }
+
+    /** Whether there is anything to ask for. */
+    boolean offers() {
+        return open && (!radio || asked || (groups & Hbbtv.RED) != 0);
+    }
+
+    void ask() {
+        if (!open) return;
+        asked = true;
+        show(shown);
+        television.changed();
+    }
+
+    /** The radio's own menu, from which Back leads to our screen. */
+    boolean atRadio() {
+        return radio && seen() && Hbbtv.home(getUrl(), start);
+    }
+
+    /** Whether the page has been read; until then it knows no keys. */
+    boolean ready() {
+        return open && !leaving;
     }
 
     /** Takes the page away and gives the picture back. */
@@ -137,9 +178,16 @@ final class HbbtvView extends WebView {
         if (!open) return;
         open = false;
         groups = 0;
+        asked = false;
         stopLoading();
         loadUrl("about:blank");
         whole();
+        television.changed();
+    }
+
+    /** Another page of the station; closing it leads back to the channel's own. */
+    void visit(String url) {
+        if (open) load(url);
     }
 
     /** Out of whatever the page is showing, back to the channel with its red button. */
@@ -149,12 +197,12 @@ final class HbbtvView extends WebView {
 
     private void whole() {
         television.picture(0, 0, WIDTH, HEIGHT);
-        television.suspend(false);
+        way.now();
     }
 
     private void show(boolean on) {
         shown = on;
-        setAlpha(on && !covered ? 1 : 0);
+        setAlpha(on && !covered && seen() ? 1 : 0);
     }
 
     void key(boolean down, int code) {
@@ -182,12 +230,19 @@ final class HbbtvView extends WebView {
 
         @JavascriptInterface
         public void suspend(boolean on) {
-            when(() -> television.suspend(on));
+            when(() -> way.suspend(on));
         }
 
         @JavascriptInterface
         public void keys(int wanted) {
-            when(() -> groups = wanted);
+            when(() -> {
+                groups = wanted;
+                if (radio && asked && !leaving && Hbbtv.waiting(wanted) && Hbbtv.home(getUrl(), start)) {
+                    asked = false;
+                    HbbtvView.this.show(shown);
+                }
+                television.changed();
+            });
         }
 
         @JavascriptInterface
@@ -259,6 +314,11 @@ final class HbbtvView extends WebView {
 
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            if (!outside(request.getUrl().getHost())) {
+                Events.add("page asked for something at home or unknown");
+                if (request.isForMainFrame()) main.post(() -> lost("page not reachable"));
+                return new WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", Map.of(), new ByteArrayInputStream(new byte[0]));
+            }
             String path = request.getUrl().getPath();
             if (path != null && path.startsWith(Hbbtv.OURS)) return ours(path.substring(Hbbtv.OURS.length()), request.getUrl());
             String scheme = request.getUrl().getScheme();
@@ -270,6 +330,24 @@ final class HbbtvView extends WebView {
                 return text("text/html", "");
             }
         }
+    }
+
+    /**
+     * A page comes from the internet unencrypted and must not reach the receiver or anything else at home, whatever
+     * somebody on the way writes into it.
+     */
+    private boolean outside(String host) {
+        if (host == null) return true; // data: and blob:, made by the page itself
+        Boolean known = hosts.get(host);
+        if (known != null) return known;
+        boolean outside = true;
+        try {
+            for (InetAddress address : InetAddress.getAllByName(host)) outside &= Hbbtv.outside(address);
+        } catch (IOException unknown) {
+            return false;
+        }
+        hosts.put(host, outside);
+        return outside;
     }
 
     private void lost(String why) {
